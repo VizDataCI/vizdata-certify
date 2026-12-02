@@ -115,15 +115,27 @@ function Modal({ title, onClose, children, foot, wide, taille }) {
   const largeur = LARGEURS_MODALE[taille] || (wide ? LARGEURS_MODALE.large : LARGEURS_MODALE.normal);
 
   /* Échap ferme : une modale qui ne se ferme qu'au clic enferme l'utilisateur
-     au clavier. */
+     au clavier. C'est la seule sortie qui ne passe pas par un bouton, et elle
+     est délibérée : on ne frappe pas Échap par accident, alors qu'on clique à
+     côté sans y penser. */
   useEffect(() => {
     const auClavier = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", auClavier);
     return () => window.removeEventListener("keydown", auClavier);
   }, [onClose]);
 
+  /* UN CLIC EN DEHORS NE FERME PLUS. Il fermait, et c'était un piège : les
+     formulaires de ce projet tiennent une dizaine de champs, et un clic de
+     travers pendant la saisie d'un domaine ou d'un programme emportait tout
+     sans un mot. Le geste coûtait un quart de seconde et pouvait coûter cinq
+     minutes de ressaisie.
+
+     Ce qu'on perd en échange est une commodité : refermer une fiche en
+     consultation d'un clic à côté plutôt que sur la croix. Toutes les modales
+     portent leur croix en haut à droite, et celles qui tiennent un formulaire
+     portent aussi « Annuler » : aucune ne peut enfermer qui que ce soit. */
   return (
-    <div className="vz-modal-bg" onClick={onClose}>
+    <div className="vz-modal-bg">
       {/* La taille nomme aussi la modale : « certificat » devient
           `vz-modal-certificat`, qui permet d'habiller cette fenêtre-là sans
           toucher aux vingt autres. Sans ce crochet, la seule façon de
@@ -132,7 +144,11 @@ function Modal({ title, onClose, children, foot, wide, taille }) {
       <div
         className={"vz-modal" + (taille ? " vz-modal-" + taille : "")}
         style={{ maxWidth: largeur }}
-        onClick={(e) => e.stopPropagation()}
+        /* Plus de `stopPropagation` ici : il n'existait que pour empêcher un
+           clic DANS la modale de remonter jusqu'au fond et de la fermer. Le
+           fond ne ferme plus, donc il n'y a plus rien à arrêter. Le laisser
+           aurait été un piège pour la suite : il bloque aussi les clics que
+           l'on voudrait un jour écouter plus haut. */
         role="dialog"
         aria-modal="true"
       >
