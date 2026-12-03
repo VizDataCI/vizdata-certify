@@ -106,6 +106,9 @@ final class Sauvegarde
             );
         }
 
+        /* --- 2 bis. le registre a-t-il RECULÉ ? -------------------------------- */
+        self::alerterSiRecul($contenu);
+
         /* --- 3. chiffrement ---------------------------------------------------- */
         $fichier = $brut;
         $chiffree = false;
@@ -134,6 +137,83 @@ final class Sauvegarde
             'chiffree' => $chiffree,
             'contenu'  => $contenu,
         ];
+    }
+
+    /**
+     * L'alarme qui manquait : un registre qui MAIGRIT.
+     *
+     * Le 2 décembre 2026, un certificat et sa titulaire ont quitté le fichier
+     * de base avec leurs lignes de journal. Aucun chemin du code ne supprime
+     * un certificat : la base avait été remplacée par une copie plus ancienne
+     * d'elle-même. Rien ne l'a signalé. La sauvegarde du soir a recopié sans
+     * broncher un registre amputé, et comme chaque sauvegarde chasse la plus
+     * vieille, la perte s'est propagée toute seule vers les copies.
+     *
+     * Un registre de certifications ne rétrécit pas. On ne retire pas un
+     * certificat délivré : on le révoque, et la ligne reste. Toute diminution
+     * du nombre de certificats ou de comptes est donc un événement, jamais une
+     * évolution normale, et elle mérite une ligne au journal que
+     * l'administration affiche.
+     *
+     * Le témoin est un fichier à côté des sauvegardes, et non une table :
+     * l'intérêt est précisément de comparer à un état CONSERVÉ HORS de la base
+     * qu'on surveille. Écrit dedans, il serait parti avec le reste.
+     *
+     * Cette méthode ne refuse rien et ne lève pas : une sauvegarde doit avoir
+     * lieu même quand le registre a reculé, et surtout ce jour-là.
+     */
+    private static function alerterSiRecul(array $contenu): void
+    {
+        $temoin = self::dossier() . '/.dernier-inventaire.json';
+        $avant = is_file($temoin) ? json_decode((string) file_get_contents($temoin), true) : null;
+
+        /* Le témoin est réécrit dans tous les cas, y compris après un recul :
+           sinon la même alarme se répéterait à chaque sauvegarde, et une
+           alarme qui se répète cesse d'être lue. */
+        @file_put_contents($temoin, json_encode([
+            'le'          => gmdate('Y-m-d\TH:i:s\Z'),
+            'comptes'     => $contenu['comptes'],
+            'certificats' => $contenu['certificats'],
+        ], JSON_UNESCAPED_UNICODE));
+        @chmod($temoin, 0640);
+
+        if (!is_array($avant)) {
+            return;
+        }
+
+        $reculs = [];
+        foreach (['certificats' => 'certificats', 'comptes' => 'comptes'] as $cle => $mot) {
+            $vieux = (int) ($avant[$cle] ?? 0);
+            $neuf = (int) ($contenu[$cle] ?? 0);
+            if ($neuf < $vieux) {
+                $reculs[] = sprintf('%s : %d → %d (%d de moins)', $mot, $vieux, $neuf, $vieux - $neuf);
+            }
+        }
+        if ($reculs === []) {
+            return;
+        }
+
+        $message = 'Le registre a reculé depuis la sauvegarde du ' . ($avant['le'] ?? 'inconnu')
+            . ' : ' . implode(', ', $reculs)
+            . ". Un certificat délivré ne se retire pas : il se révoque. Une diminution signifie que le "
+            . "fichier de base a été remplacé par une copie plus ancienne, ou qu'il a été écrit en dehors "
+            . 'du registre.';
+
+        /* Les deux traces, parce qu\'elles ne se lisent pas au même moment :
+           le journal du registre, que l'administration affiche, et le journal
+           d'erreurs du serveur, qui survit à une restauration. */
+        error_log('[certify] ' . $message);
+        try {
+            Registre::journaliser(
+                ['first_name' => 'Sauvegarde', 'last_name' => 'automatique'],
+                'REGISTRE_EN_RECUL',
+                ['entite' => 'system', 'valeur' => $message]
+            );
+        } catch (Throwable $e) {
+            /* Une alarme qui fait échouer la sauvegarde serait pire que pas
+               d'alarme : le journal d'erreurs porte déjà le message. */
+            error_log('[certify] alarme de recul non journalisée : ' . $e->getMessage());
+        }
     }
 
     /** Ne garde que les N sauvegardes les plus récentes. */
@@ -175,8 +255,18 @@ final class Sauvegarde
      *  - les fichiers -wal et -shm de l'ancienne base sont supprimés : les
      *    laisser ferait rejouer par SQLite un journal étranger sur la base
      *    restaurée, et corromprait précisément ce qu'on vient de récupérer.
+     *
+     * Et une quatrième, ajoutée après coup : la restauration S'INSCRIT au
+     * journal, dans la base restaurée. Remplacer le registre par une version
+     * antérieure est le geste le plus lourd de l'administration, et c'était le
+     * seul qui ne laissait aucune trace. Il en effaçait même : les lignes de
+     * journal postérieures à la sauvegarde partaient avec le reste, de sorte
+     * qu'après coup, rien dans le registre ne distinguait « ce certificat n'a
+     * jamais existé » de « ce certificat a été recouvert ». La ligne est
+     * écrite dans la base qui vient d'être mise en place, puisque c'est elle
+     * qui sera consultée.
      */
-    public static function restaurer(string $nom, bool $confirme): array
+    public static function restaurer(string $nom, bool $confirme, ?array $acteur = null): array
     {
         /* Le nom vient d'une requête : on n'accepte que ce que nous avons
            produit, et jamais un chemin. */
@@ -224,6 +314,26 @@ final class Sauvegarde
             return ['applique' => false, 'sauvegarde' => $nom, 'elle_contient' => $depuis, 'elle_remplacerait' => $actuelle];
         }
 
+        /* Le journal annexe est replié dans la base AVANT toute copie, et la
+           connexion refermée ensuite.
+           L'ordre a compté : la mise de côté se faisait d'abord, connexion
+           ouverte et -wal non replié, donc sur un fichier incomplet. En mode
+           WAL, une écriture validée vit d'abord dans certify.db-wal ; un
+           `copy()` du seul .db laisse derrière lui les transactions les plus
+           récentes, c'est-à-dire exactement celles qu'une restauration par
+           erreur détruit. L'en-tête de ce fichier le reproche d'ailleurs aux
+           copies à froid : il n'y avait pas de raison d'en faire une ici. */
+        try {
+            Base::pdo()->exec('pragma wal_checkpoint(truncate)');
+        } catch (Throwable) {
+            /* Base absente ou illisible : la restauration vaut mieux que rien,
+               et il n'y a alors rien à replier. */
+        }
+
+        /* La connexion tient le fichier : on la referme avant de le remplacer,
+           sinon on écrirait sous les pieds de SQLite. */
+        Base::fermer();
+
         /* La base précédente est mise de côté : restaurer la mauvaise
            sauvegarde est une erreur banale, la rendre irréversible serait une
            faute. */
@@ -233,15 +343,43 @@ final class Sauvegarde
             @copy($cible, $misDeCote);
         }
 
-        /* La connexion courante tient le fichier : on la referme avant de le
-           remplacer, sinon on écrirait sous les pieds de SQLite. */
-        Base::fermer();
-
         copy($provisoire, $cible);
         @unlink($cible . '-wal');
         @unlink($cible . '-shm');
         @unlink($provisoire);
         @chmod($cible, 0640);
+
+        /* La trace, dans la base restaurée. Base::pdo() rouvre ici le fichier
+           neuf : la ligne va donc bien au registre qui sera consulté, et non
+           à celui qui vient d'être mis de côté. */
+        $recule = $actuelle !== null && (
+            $depuis['certificats'] < $actuelle['certificats'] || $depuis['comptes'] < $actuelle['comptes']
+        );
+        $message = 'Registre remplacé par la sauvegarde ' . $nom
+            . ' (' . $depuis['certificats'] . ' certificats, ' . $depuis['comptes'] . ' comptes)'
+            . ($actuelle === null
+                ? ', aucune base lisible en place avant.'
+                : ', à la place de ' . $actuelle['certificats'] . ' certificats et ' . $actuelle['comptes'] . ' comptes.')
+            . ($misDeCote === null ? '' : ' Base précédente conservée sous ' . basename($misDeCote) . '.')
+            . ($recule ? ' ATTENTION : le registre contient MOINS qu\'avant la restauration.' : '');
+
+        error_log('[certify] ' . $message);
+        try {
+            Registre::journaliser($acteur, 'REGISTRE_RESTAURE', ['entite' => 'system', 'valeur' => $message]);
+        } catch (Throwable $e) {
+            /* La restauration a eu lieu : la signaler en échec parce que sa
+               trace n'a pas pu s'écrire serait mentir dans l'autre sens. */
+            error_log('[certify] restauration non journalisée : ' . $e->getMessage());
+        }
+
+        /* Le témoin de recul est remis à l'état restauré : sans cela, la
+           première sauvegarde suivante crierait au recul alors que la
+           diminution vient d'un geste volontaire, déjà consigné ci-dessus. */
+        @file_put_contents(self::dossier() . '/.dernier-inventaire.json', json_encode([
+            'le'          => gmdate('Y-m-d\TH:i:s\Z'),
+            'comptes'     => $depuis['comptes'],
+            'certificats' => $depuis['certificats'],
+        ], JSON_UNESCAPED_UNICODE));
 
         return [
             'applique'       => true,
