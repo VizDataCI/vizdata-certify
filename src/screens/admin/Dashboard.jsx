@@ -412,6 +412,14 @@ const ACTIONS = {
   CERTIFICATE_REVOKED: "Certification révoquée",
   CERTIFICATE_CANCELLED: "Certification annulée",
   CERTIFICATE_RESTORED: "Certification rétablie",
+  /* Reprise de données : un certificat RÉTABLI dans la base après en avoir
+     disparu, avec le jeton de son QR code déjà publié. Ce n'est ni une
+     délivrance, ni une révocation annulée, et le journal doit le dire tel
+     quel : c'est la seule ligne qui témoigne de l'incident. */
+  CERTIFICATE_REPRIS: "Certification rétablie après disparition",
+  REGISTRE_RESTAURE: "Registre restauré depuis une sauvegarde",
+  REGISTRE_EN_RECUL: "ALERTE : le registre a reculé",
+  SESSIONS_FERMEES: "Sessions fermées",
   HOLDER_CREATED: "Titulaire créé",
   HOLDER_UPDATED: "Compte modifié",
   ROLE_CHANGED: "Rôle modifié",

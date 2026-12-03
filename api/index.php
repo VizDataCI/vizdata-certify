@@ -882,7 +882,7 @@ route('GET', '#^/sauvegardes$#', function (array $p, array $acteur) {
 route('POST', '#^/sauvegardes/restaurer$#', function (array $p, array $acteur) {
     Autorisations::exigerAdmin($acteur);
     $corps = corpsJson();
-    return Sauvegarde::restaurer((string) ($corps['nom'] ?? ''), ($corps['confirme'] ?? false) === true);
+    return Sauvegarde::restaurer((string) ($corps['nom'] ?? ''), ($corps['confirme'] ?? false) === true, $acteur);
 });
 
 /* --- académie : page publique --------------------------------------------------- */

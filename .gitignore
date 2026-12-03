@@ -58,3 +58,8 @@ api/config.php
 # La cle qui chiffre les secrets du second facteur. Elle vit a cote de la base,
 # hors du depot : une cle versionnee ne protege plus rien.
 .cle-secrets
+
+# Une sauvegarde chiffree reste un registre entier : adresses, telephones,
+# empreintes de mots de passe. Elle est hors du depot comme la base elle-meme,
+# car le chiffrement protege un fichier qui voyage, pas un fichier qu'on pousse.
+*.chiffre
