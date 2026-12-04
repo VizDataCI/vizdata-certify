@@ -732,14 +732,25 @@ route('POST', '#^/comptes/([^/]+)/invitation$#', function (array $p, array $acte
         throw new Refus(404, 'Compte introuvable.');
     }
 
+    /* Comme à la création d'un titulaire : un lien d'invitation peut être
+       demandé sans courrier, pour que l'administrateur le transmette
+       lui-même. Le jeton précédent est remplacé dans tous les cas, c'est
+       le propre d'un renvoi. */
+    $notifier = (corpsJson()['notifier'] ?? true) !== false;
     $jeton = Comptes::creerJeton($cible['id'], 'INVITATION');
-    $courrier = Courrier::envoyer([
-        'kind' => 'INVITATION',
-        'destinataire' => $cible['email'],
-        'utilisateurId' => $cible['id'],
-        'prenom' => $cible['first_name'],
-        'jeton' => $jeton['secret'],
-    ]);
+    $courrier = $notifier
+        ? Courrier::envoyer([
+            'kind' => 'INVITATION',
+            'destinataire' => $cible['email'],
+            'utilisateurId' => $cible['id'],
+            'prenom' => $cible['first_name'],
+            'jeton' => $jeton['secret'],
+        ])
+        : [
+            'envoye' => false,
+            'raison' => "envoi non demandé",
+            'lien'   => Config::SITE_URL . '/nouveau-mot-de-passe?jeton=' . $jeton['secret'],
+        ];
     return ['envoye' => $courrier['envoye'], 'lien' => $courrier['lien'], 'raison' => $courrier['raison']];
 });
 

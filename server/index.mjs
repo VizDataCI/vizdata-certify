@@ -622,19 +622,26 @@ route("PATCH", /^\/api\/comptes\/([^/]+)$/, async ({ params, req, acteur }) => {
   return maj;
 });
 
-route("POST", /^\/api\/comptes\/([^/]+)\/invitation$/, async ({ params, acteur }) => {
+route("POST", /^\/api\/comptes\/([^/]+)\/invitation$/, async ({ req, params, acteur }) => {
   exigerAutorisation(acteur, "creer_titulaires");
   const cible = compteParId(db, params[0]);
   if (!cible) throw new Refus(404, "Compte introuvable.");
 
+  /* Comme à la création d'un titulaire : un lien d'invitation peut être
+     demandé sans courrier, pour que l'administrateur le transmette lui-même.
+     Le jeton précédent est remplacé dans tous les cas, c'est le propre d'un
+     renvoi. */
+  const prevenir = (await corpsJson(req)).notifier !== false;
   const { secret } = creerJeton(db, cible.id, "INVITATION");
-  const courrier = await envoyer(db, {
-    kind: "INVITATION",
-    destinataire: cible.email,
-    utilisateurId: cible.id,
-    prenom: cible.first_name,
-    jeton: secret,
-  });
+  const courrier = prevenir
+    ? await envoyer(db, {
+        kind: "INVITATION",
+        destinataire: cible.email,
+        utilisateurId: cible.id,
+        prenom: cible.first_name,
+        jeton: secret,
+      })
+    : { envoye: false, raison: "envoi non demandé", lien: lienInvitation(secret) };
   return { envoye: courrier.envoye, lien: courrier.envoye ? null : courrier.lien, raison: courrier.raison ?? null };
 });
 

@@ -755,3 +755,22 @@ test("« notifier: false » crée le titulaire sans courrier, et rend son lien",
   assert.match(donnees.avertissement, /comme demandé/);
   assert.doesNotMatch(donnees.avertissement, /n'a pas pu/);
 });
+
+test("un renvoi d'invitation peut lui aussi se passer de courrier", async () => {
+  const cree = await appel("/api/titulaires", {
+    methode: "POST",
+    corps: { email: "renvoi@example.ci", first_name: "Koffi", last_name: "Renvoi", notifier: false },
+  });
+  assert.equal(cree.statut, 200);
+
+  const { statut, donnees } = await appel(`/api/comptes/${cree.donnees.titulaire.id}/invitation`, {
+    methode: "POST",
+    corps: { notifier: false },
+  });
+
+  assert.equal(statut, 200);
+  assert.equal(donnees.envoye, false);
+  /* Un renvoi silencieux doit rendre un lien neuf, sinon il ne sert à rien. */
+  assert.match(donnees.lien, /\/nouveau-mot-de-passe\?jeton=.+/);
+  assert.notEqual(donnees.lien, cree.donnees.lien);
+});
