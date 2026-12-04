@@ -630,6 +630,32 @@ route('GET', '#^/certificats/([^/]+)$#', function (array $p, array $acteur) {
     return Autorisations::exigerLectureCertificat($acteur, $ligne);
 });
 
+/* La sortie du document : enregistré en PDF, ou imprimé.
+ *
+ * Le geste n'était compté que dans le navigateur, et le compteur mourait avec
+ * l'onglet. L'écran des statistiques annonçait donc zéro sortie depuis
+ * l'ouverture du registre, quoi qu'il se passe : un chiffre qui ne peut pas
+ * bouger n'est pas une mesure, c'est un décor.
+ *
+ * La même règle d'accès que la lecture : qui a le droit de voir le certificat
+ * a le droit de l'emporter, et personne d'autre n'écrit dans ce journal.
+ */
+route('POST', '#^/certificats/([^/]+)/sortie$#', function (array $p, array $acteur) {
+    $ligne = Base::un('select * from certificates where id = ?', [$p[0]]);
+    $cert = Autorisations::exigerLectureCertificat($acteur, $ligne);
+
+    $geste = (corpsJson()['geste'] ?? '') === 'IMPRESSION'
+        ? 'CERTIFICATE_PRINTED'
+        : 'CERTIFICATE_DOWNLOADED';
+
+    Registre::journaliser($acteur, $geste, [
+        'entite' => 'certificate',
+        'entiteId' => $cert['id'],
+        'valeur' => $cert['reference'],
+    ]);
+    return ['journalise' => true, 'geste' => $geste];
+});
+
 /* --- administration : comptes --------------------------------------------------- */
 
 route('POST', '#^/titulaires$#', function (array $p, array $acteur) {
@@ -732,14 +758,25 @@ route('POST', '#^/comptes/([^/]+)/invitation$#', function (array $p, array $acte
         throw new Refus(404, 'Compte introuvable.');
     }
 
+    /* Comme à la création d'un titulaire : un lien d'invitation peut être
+       demandé sans courrier, pour que l'administrateur le transmette
+       lui-même. Le jeton précédent est remplacé dans tous les cas, c'est
+       le propre d'un renvoi. */
+    $notifier = (corpsJson()['notifier'] ?? true) !== false;
     $jeton = Comptes::creerJeton($cible['id'], 'INVITATION');
-    $courrier = Courrier::envoyer([
-        'kind' => 'INVITATION',
-        'destinataire' => $cible['email'],
-        'utilisateurId' => $cible['id'],
-        'prenom' => $cible['first_name'],
-        'jeton' => $jeton['secret'],
-    ]);
+    $courrier = $notifier
+        ? Courrier::envoyer([
+            'kind' => 'INVITATION',
+            'destinataire' => $cible['email'],
+            'utilisateurId' => $cible['id'],
+            'prenom' => $cible['first_name'],
+            'jeton' => $jeton['secret'],
+        ])
+        : [
+            'envoye' => false,
+            'raison' => "envoi non demandé",
+            'lien'   => Config::SITE_URL . '/nouveau-mot-de-passe?jeton=' . $jeton['secret'],
+        ];
     return ['envoye' => $courrier['envoye'], 'lien' => $courrier['lien'], 'raison' => $courrier['raison']];
 });
 
