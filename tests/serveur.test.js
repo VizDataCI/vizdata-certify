@@ -726,3 +726,32 @@ test("la connexion rend le compte des tentatives échouées", async () => {
   assert.equal(etat.statut, 200);
   assert.ok("derniere_tentative_echouee" in etat.donnees);
 });
+
+/* --- créer un titulaire sans lui écrire ------------------------------------
+   Il y a des moments où un courrier automatique arrive mal : une reprise de
+   données, un dossier préparé avant d'être annoncé. Le compte doit alors se
+   créer en silence, mais JAMAIS sans chemin d'entrée : le lien d'invitation
+   revient à l'administrateur, qui le transmettra lui-même. */
+test("« notifier: false » crée le titulaire sans courrier, et rend son lien", async () => {
+  const { statut, donnees } = await appel("/api/titulaires", {
+    methode: "POST",
+    corps: {
+      email: "silencieux@example.ci",
+      first_name: "Ama",
+      last_name: "Silence",
+      notifier: false,
+    },
+  });
+
+  assert.equal(statut, 200);
+  assert.equal(donnees.existe, false);
+  assert.equal(donnees.invitation_envoyee, false);
+
+  /* Le compte reste joignable : sans ce lien, le titulaire serait dehors. */
+  assert.match(donnees.lien, /\/nouveau-mot-de-passe\?jeton=.+/);
+
+  /* Et l'avertissement ne doit pas confondre « non demandé » avec « échoué »,
+     sous peine d'envoyer l'administrateur chercher une panne qui n'existe pas. */
+  assert.match(donnees.avertissement, /comme demandé/);
+  assert.doesNotMatch(donnees.avertissement, /n'a pas pu/);
+});

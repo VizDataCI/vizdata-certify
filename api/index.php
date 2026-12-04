@@ -649,13 +649,31 @@ route('POST', '#^/titulaires$#', function (array $p, array $acteur) {
     }
 
     $jeton = Comptes::creerJeton($resultat['titulaire']['id'], 'INVITATION');
-    $courrier = Courrier::envoyer([
-        'kind' => 'INVITATION',
-        'destinataire' => $resultat['titulaire']['email'],
-        'utilisateurId' => $resultat['titulaire']['id'],
-        'prenom' => $resultat['titulaire']['first_name'],
-        'jeton' => $jeton['secret'],
-    ]);
+
+    /* « notifier: false » crée le compte sans écrire à la personne, comme le
+       fait déjà la délivrance d'un certificat. Ce n'est pas un détail de
+       confort : il y a des moments où un courrier automatique arrive mal. Une
+       reprise de données en est un, puisque le titulaire recevrait une
+       invitation sans comprendre pourquoi, et l'administrateur qui prépare un
+       dossier avant de l'annoncer en est un autre.
+       Le jeton d'invitation est créé dans tous les cas, et le lien rendu à
+       l'administrateur : sans courrier, c'est lui qui le transmettra, au
+       moment qu'il choisit. Un compte sans aucun chemin d'entrée serait une
+       demi-mesure, et le titulaire resterait dehors. */
+    $notifier = ($corps['notifier'] ?? true) !== false;
+    $courrier = $notifier
+        ? Courrier::envoyer([
+            'kind' => 'INVITATION',
+            'destinataire' => $resultat['titulaire']['email'],
+            'utilisateurId' => $resultat['titulaire']['id'],
+            'prenom' => $resultat['titulaire']['first_name'],
+            'jeton' => $jeton['secret'],
+        ])
+        : [
+            'envoye' => false,
+            'raison' => "envoi non demandé",
+            'lien'   => Config::SITE_URL . '/nouveau-mot-de-passe?jeton=' . $jeton['secret'],
+        ];
 
     return $resultat + [
         'invitation_envoyee' => $courrier['envoye'],
@@ -664,8 +682,14 @@ route('POST', '#^/titulaires$#', function (array $p, array $acteur) {
            cela, le titulaire serait bloqué dehors en attendant qu'un
            fournisseur d'envoi soit configuré. */
         'lien' => $courrier['lien'],
-        'avertissement' => $courrier['envoye'] ? null
-            : "Le compte est créé mais l'invitation n'a pas pu être envoyée (" . $courrier['raison'] . ').',
+        /* Deux situations très différentes partagent « aucun courrier parti »,
+           et les confondre tromperait : l'envoi qu'on n'a pas demandé n'est
+           pas un envoi qui a échoué. */
+        'avertissement' => match (true) {
+            $courrier['envoye'] => null,
+            !$notifier => "Le compte est créé sans courrier, comme demandé. Transmettez vous-même le lien d'invitation : il vaut sept jours, et une seule fois.",
+            default => "Le compte est créé mais l'invitation n'a pas pu être envoyée (" . $courrier['raison'] . ').',
+        },
     ];
 });
 

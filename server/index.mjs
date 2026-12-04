@@ -64,7 +64,7 @@ import { estAdmin } from "../src/lib/permissions.js";
 import * as DF from "./double-facteur.mjs";
 import * as R from "./registre.mjs";
 import * as A from "./academie.mjs";
-import { envoyer } from "./courrier.mjs";
+import { envoyer, lienInvitation } from "./courrier.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const RACINE_STATIQUE = resolve(process.env.VIZDATA_STATIQUE || join(ICI, "..", "dist"));
@@ -540,7 +540,7 @@ route("GET", /^\/api\/certificats\/([^/]+)$/, ({ params, acteur }) => {
 /* --- administration : comptes --------------------------------------------- */
 
 route("POST", /^\/api\/titulaires$/, async ({ req, acteur }) => {
-  const { email, first_name, last_name, phone, role } = await corpsJson(req);
+  const { email, first_name, last_name, phone, role, notifier } = await corpsJson(req);
   exigerCreationCompte(acteur, role);
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) throw new Refus(400, "L'adresse e-mail n'est pas valide.");
@@ -552,13 +552,27 @@ route("POST", /^\/api\/titulaires$/, async ({ req, acteur }) => {
   if (resultat.existe) return { ...resultat, invitation_envoyee: false };
 
   const { secret } = creerJeton(db, resultat.titulaire.id, "INVITATION");
-  const courrier = await envoyer(db, {
-    kind: "INVITATION",
-    destinataire: resultat.titulaire.email,
-    utilisateurId: resultat.titulaire.id,
-    prenom: resultat.titulaire.first_name,
-    jeton: secret,
-  });
+
+  /* « notifier: false » crée le compte sans écrire à la personne, comme le
+     fait déjà la délivrance d'un certificat. Ce n'est pas un détail de
+     confort : il y a des moments où un courrier automatique arrive mal. Une
+     reprise de données en est un, puisque le titulaire recevrait une
+     invitation sans comprendre pourquoi, et l'administrateur qui prépare un
+     dossier avant de l'annoncer en est un autre.
+     Le jeton d'invitation est créé dans tous les cas, et le lien rendu à
+     l'administrateur : sans courrier, c'est lui qui le transmettra, au moment
+     qu'il choisit. Un compte sans aucun chemin d'entrée serait une
+     demi-mesure, et le titulaire resterait dehors. */
+  const prevenir = notifier !== false;
+  const courrier = prevenir
+    ? await envoyer(db, {
+        kind: "INVITATION",
+        destinataire: resultat.titulaire.email,
+        utilisateurId: resultat.titulaire.id,
+        prenom: resultat.titulaire.first_name,
+        jeton: secret,
+      })
+    : { envoye: false, raison: "envoi non demandé", lien: lienInvitation(secret) };
 
   return {
     ...resultat,
@@ -568,9 +582,14 @@ route("POST", /^\/api\/titulaires$/, async ({ req, acteur }) => {
        le titulaire serait bloqué dehors en attendant qu'un fournisseur
        d'envoi soit configuré. */
     lien: courrier.envoye ? null : courrier.lien,
+    /* Deux situations très différentes partagent « aucun courrier parti », et
+       les confondre tromperait : l'envoi qu'on n'a pas demandé n'est pas un
+       envoi qui a échoué. */
     avertissement: courrier.envoye
       ? null
-      : `Le compte est créé mais l'invitation n'a pas pu être envoyée (${courrier.raison}).`,
+      : prevenir
+        ? `Le compte est créé mais l'invitation n'a pas pu être envoyée (${courrier.raison}).`
+        : "Le compte est créé sans courrier, comme demandé. Transmettez vous-même le lien d'invitation : il vaut sept jours, et une seule fois.",
   };
 });
 

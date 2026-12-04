@@ -28,6 +28,10 @@
 import { tracerNotification } from "./registre.mjs";
 
 const SITE = () => (process.env.VIZDATA_SITE_URL || "http://localhost:5173").replace(/\/$/, "");
+/* Le lien d'invitation, pour qui doit le produire sans envoyer de courrier :
+   une seule façon de l'écrire, ici, plutôt que deux qui divergeront. */
+export const lienInvitation = (jeton) => `${SITE()}/nouveau-mot-de-passe?jeton=${jeton}`;
+
 const CLE = () => process.env.RESEND_API_KEY || "";
 const EXPEDITEUR = () => process.env.NOTIFY_FROM || "VIZDATA CERTIFY <certify@vizdata.ci>";
 

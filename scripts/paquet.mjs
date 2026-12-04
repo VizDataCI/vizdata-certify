@@ -46,13 +46,13 @@ const CONTENU = [
   ["api/index.php", "api/index.php"],
   ["api/config.exemple.php", "api/config.exemple.php"],
   ["api/lib", "api/lib"],
-  /* Reprise de données : rétablir un certificat perdu avec le jeton de son QR
-     code déjà publié. Ce fichier n'est pas une fonction du registre, il est là
-     le temps d'un geste. Il part dans le paquet parce que l'hébergement n'offre
-     aucun autre chemin : le gestionnaire de fichiers du panneau écrit ailleurs
-     que dans la racine servie, mesuré le 3 décembre 2026. À RETIRER d'ici
-     une fois la reprise faite. */
-  ["api/reprise.php", "api/reprise.php"],
+  /* api/reprise.php n'est PAS dans cette liste, et c'est volontaire. Il
+     rétablit un certificat perdu avec le jeton de son QR déjà publié : un
+     outil de reprise, pas une fonction du registre. Le 4 décembre 2026, il
+     n'a pas servi, la restauration d'une sauvegarde ayant suffi. Il reste
+     dans le dépôt, à portée de main ; il se dépose à l'unité le jour où un
+     certificat manque vraiment, et se retire aussitôt après. Ce qui vit en
+     production doit pouvoir se justifier tous les jours, pas une fois. */
   /* Le schéma, recopié depuis sa source unique. */
   ["server/schema", "api/schema"],
 ];
