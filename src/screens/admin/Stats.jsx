@@ -6,7 +6,7 @@
  * partages, téléchargements.
  */
 
-import { effectiveStatus } from "../../lib/certificates.js";
+import { effectiveStatus, partageCertifies } from "../../lib/certificates.js";
 import { monthlySeries } from "../../lib/series.js";
 import { Stat, BarChart } from "../../ui/primitives.jsx";
 import {
@@ -17,6 +17,11 @@ import {
 function AdminStats(p) {
   const certs = p.db.certificates;
   const par = (s) => certs.filter((c) => effectiveStatus(c) === s).length;
+
+  /* Deux chiffres, pas un : les personnes inscrites, et celles qui
+     détiennent réellement une certification. La règle est dans
+     lib/certificates.js, partagée avec le tableau de bord. */
+  const { inscrits, certifies } = partageCertifies(p.db.users, certs);
 
   const journal = p.db.audit_logs || [];
   const telechargements = journal.filter((l) => l.action === "CERTIFICATE_DOWNLOADED").length;
@@ -67,7 +72,8 @@ function AdminStats(p) {
         <Stat label="En vigueur" value={par("ACTIVE")} icone={IconeAuthentique} ton="vert" />
         <Stat label="Révoquées" value={par("REVOKED")} icone={IconeRevoquer} ton="rouge" />
         <Stat label="Annulées" value={par("CANCELLED")} icone={IconeInfo} ton="gris" />
-        <Stat label="Certifiés" value={(p.db.users || []).filter((u) => u.role === "CERTIFIED").length} icone={IconeCertifies} ton="gris" />
+        <Stat label="Titulaires inscrits" value={inscrits} sub="Comptes ouverts" icone={IconeCertifies} ton="gris" />
+        <Stat label="Certifiés" value={certifies} sub="Au moins une certification en vigueur" icone={IconeCertifies} ton="gris" />
         <Stat label="Vérifications" value={p.db.verifications.length} sub="Consultations publiques" icone={IconeVerification} ton="orange" />
         <Stat label="Partages" value={(p.db.shares || []).length} icone={IconePartager} ton="violet" />
         <Stat label="Sorties du document" value={telechargements + impressions} sub={`${telechargements} PDF, ${impressions} impressions`} icone={IconeTelecharger} ton="gris" />

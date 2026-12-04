@@ -134,8 +134,35 @@ function projectionPublique(c, { userOf, typeOf, domainOf, skills = [] }) {
   };
 }
 
+/**
+ * Le partage entre « inscrit » et « certifié ».
+ *
+ * Un compte ouvert n'atteste de rien. Le registre comptait les deux dans un
+ * seul chiffre, et annonçait donc autant de certifiés qu'il avait de comptes :
+ * le titulaire inscrit la veille de sa formation y était compté, et celui dont
+ * l'unique certificat a été révoqué également. Un registre qui gonfle ses
+ * certifiés ne vaut plus rien, c'est précisément ce qu'il vend.
+ *
+ * Est certifiée la personne qui détient au moins une certification EN VIGUEUR :
+ * révoquée, annulée ou échue, elle n'atteste plus, et la personne retombe parmi
+ * les inscrits. La règle vit ici, et nulle part ailleurs : deux écrans
+ * l'écrivaient chacun de leur côté, et deux copies finissent toujours par
+ * diverger.
+ *
+ * @returns {{inscrits: number, certifies: number, sansCertification: number}}
+ */
+function partageCertifies(utilisateurs = [], certificats = [], aujourdhui = new Date()) {
+  const inscrits = utilisateurs.filter((u) => u.role === "CERTIFIED");
+  const detenteurs = new Set(
+    certificats.filter((c) => effectiveStatus(c, aujourdhui) === "ACTIVE").map((c) => c.user_id)
+  );
+  const certifies = inscrits.filter((u) => detenteurs.has(u.id)).length;
+  return { inscrits: inscrits.length, certifies, sansCertification: inscrits.length - certifies };
+}
+
 export {
   effectiveStatus,
+  partageCertifies,
   STATUS_META,
   TYPES_CERTIFICAT,
   FORMULE_DELIVRANCE,

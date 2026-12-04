@@ -18,7 +18,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { effectiveStatus } from "../../lib/certificates.js";
+import { effectiveStatus, partageCertifies } from "../../lib/certificates.js";
 import { fmtShort } from "../../lib/dates.js";
 import { peut } from "../../lib/permissions.js";
 import { monthlySeries } from "../../lib/series.js";
@@ -91,20 +91,35 @@ function AdminDashboard(p) {
 
   const par = (s) => certs.filter((c) => effectiveStatus(c) === s).length;
 
-  /* Répartitions. On compte sur la période choisie : une répartition « depuis
-     toujours » masque les programmes qui viennent d'être ouverts. */
+  /* Inscrits et certifiés sont deux chiffres, pas un. La règle est dans
+     lib/certificates.js : l'écran des statistiques s'en sert aussi. */
+  const { certifies, sansCertification } = partageCertifies(p.db.users, certs);
+
+  /* Répartitions. La jauge mesure la période choisie, mais le total depuis
+     l'ouverture reste affiché à côté : filtrer sur la date de délivrance
+     faisait disparaître des programmes entiers du tableau de bord dès qu'on
+     enregistrait des certifications anciennes, et l'écran donnait alors
+     l'impression de ne pas s'être mis à jour. Un programme qui a produit des
+     certifications ne disparaît plus : il montre zéro sur la période, et dit
+     combien il en a produit en tout. */
   const parDomaine = domaines
     .map((d) => ({
       nom: d.name,
       n: surPeriode.filter((c) => p.typeOf(c).domain_id === d.id).length,
+      total: certs.filter((c) => p.typeOf(c).domain_id === d.id).length,
     }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n);
+    .filter((x) => x.total > 0)
+    .sort((a, b) => b.n - a.n || b.total - a.total);
 
   const parProgramme = programmes
-    .map((t) => ({ nom: t.name, code: t.code, n: surPeriode.filter((c) => c.certificate_type_id === t.id).length }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n)
+    .map((t) => ({
+      nom: t.name,
+      code: t.code,
+      n: surPeriode.filter((c) => c.certificate_type_id === t.id).length,
+      total: certs.filter((c) => c.certificate_type_id === t.id).length,
+    }))
+    .filter((x) => x.total > 0)
+    .sort((a, b) => b.n - a.n || b.total - a.total)
     .slice(0, 8);
 
   const maxDomaine = Math.max(1, ...parDomaine.map((x) => x.n));
@@ -209,10 +224,22 @@ function AdminDashboard(p) {
         </div>
       )}
 
-      {(enAttente > 0 || notificationsRatees > 0) && (
+      {(enAttente > 0 || sansCertification > 0 || notificationsRatees > 0) && (
         <div className="vz-alert info" style={{ marginBottom: 18 }}>
           <IconeInfo size={17} />
           <span>
+            {/* Un titulaire inscrit sans certification n'est ni une anomalie
+                ni un oubli : c'est un dossier en cours. Mais il doit se voir,
+                sinon il se perd dans le total des comptes. */}
+            {sansCertification > 0 && (
+              <>
+                {sansCertification} titulaire{sansCertification > 1 ? "s" : ""} enregistré{sansCertification > 1 ? "s" : ""}
+                {" "}n{sansCertification > 1 ? "'ont" : "'a"} aucune certification en vigueur.{" "}
+                <button className="vz-linkbtn" style={{ padding: 0 }} onClick={() => p.setPage("certified")}>
+                  Voir les titulaires
+                </button>{" "}
+              </>
+            )}
             {enAttente > 0 && (
               <>
                 {enAttente} certifié{enAttente > 1 ? "s n'ont" : " n'a"} pas encore activé son compte.{" "}
@@ -268,8 +295,8 @@ function AdminDashboard(p) {
         />
         <Stat
           label="Certifiés"
-          value={titulaires.length}
-          sub="Titulaires enregistrés"
+          value={certifies}
+          sub={`sur ${titulaires.length} titulaire${titulaires.length > 1 ? "s" : ""} enregistré${titulaires.length > 1 ? "s" : ""}`}
           icone={IconeCertifies}
           ton="bleu"
         />
@@ -290,11 +317,11 @@ function AdminDashboard(p) {
           </div>
           <div className="vz-card-body">
             {parDomaine.length === 0 ? (
-              <div className="vz-empty" style={{ padding: "26px 0" }}>Aucune certification délivrée sur cette période.</div>
+              <div className="vz-empty" style={{ padding: "26px 0" }}>Aucune certification n'a encore été délivrée.</div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 15 }}>
                 {parDomaine.map((x) => (
-                  <Jauge key={x.nom} nom={x.nom} n={x.n} max={maxDomaine} couleur="var(--bleu)" />
+                  <Jauge key={x.nom} nom={x.nom} n={x.n} total={x.total} borne={borne} max={maxDomaine} couleur="var(--bleu)" />
                 ))}
               </div>
             )}
@@ -304,11 +331,17 @@ function AdminDashboard(p) {
         <div className="vz-card">
           <div className="vz-card-head">
             <h3>Par programme</h3>
-            <span className="vz-small vz-muted">Les huit premiers</span>
+            {/* La période manquait ici alors que le panneau filtrait dessus :
+                on lisait « les huit premiers » et l'on croyait voir le
+                registre entier. Un panneau qui ne dit pas ce qu'il compte
+                finit par être accusé de ne pas se mettre à jour. */}
+            <span className="vz-small vz-muted">
+              {libellePeriode}{programmes.length > 8 ? " · les huit premiers" : ""}
+            </span>
           </div>
           <div className="vz-card-body">
             {parProgramme.length === 0 ? (
-              <div className="vz-empty" style={{ padding: "26px 0" }}>Aucune certification délivrée sur cette période.</div>
+              <div className="vz-empty" style={{ padding: "26px 0" }}>Aucune certification n'a encore été délivrée.</div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 15 }}>
                 {parProgramme.map((x) => (
@@ -316,7 +349,7 @@ function AdminDashboard(p) {
                       comptent LA MÊME CHOSE (des certifications délivrées),
                       et les peindre de deux teintes laissait croire à deux
                       mesures différentes posées côte à côte. */
-                  <Jauge key={x.code} nom={x.nom} n={x.n} max={maxProgramme} couleur="var(--bleu)" />
+                  <Jauge key={x.code} nom={x.nom} n={x.n} total={x.total} borne={borne} max={maxProgramme} couleur="var(--bleu)" />
                 ))}
               </div>
             )}
@@ -452,12 +485,21 @@ function nomAuteur(users, id) {
   return u ? `${u.first_name} ${u.last_name}` : "Inconnu";
 }
 
-function Jauge({ nom, n, max, couleur }) {
+/* La jauge mesure la période ; le total depuis l'ouverture l'accompagne dès
+   qu'il en diffère. Sans lui, un programme à zéro sur trente jours semblait
+   n'avoir jamais rien produit. */
+function Jauge({ nom, n, total, max, couleur, borne }) {
+  const montrerTotal = borne && total !== undefined && total !== n;
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, marginBottom: 7 }}>
         <span style={{ fontWeight: 500 }}>{nom}</span>
-        <span className="vz-nums vz-muted" style={{ fontWeight: 600 }}>{n}</span>
+        <span className="vz-nums vz-muted" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+          {n}
+          {montrerTotal && (
+            <span className="vz-small" style={{ fontWeight: 500, marginLeft: 6 }}>sur {total} au total</span>
+          )}
+        </span>
       </div>
       <div className="vz-jauge"><div style={{ width: `${(n / max) * 100}%`, background: couleur }} /></div>
     </div>

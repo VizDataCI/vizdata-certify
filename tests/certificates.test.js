@@ -7,7 +7,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectiveStatus, nextReference, slugify, STATUS_META } from "../src/lib/certificates.js";
+import { effectiveStatus, nextReference, partageCertifies, slugify, STATUS_META } from "../src/lib/certificates.js";
 
 const jours = (n) => {
   const d = new Date();
@@ -63,4 +63,50 @@ test("l'identifiant public retire accents, majuscules et ponctuation", () => {
   assert.equal(slugify("Serge N'GUESSAN"), "serge-n-guessan");
   assert.equal(slugify("  Mariam   TOURÉ  "), "mariam-toure");
   assert.equal(slugify("Fabrice BOH"), "fabrice-boh");
+});
+
+/* --- inscrits et certifiés ---------------------------------------------------
+   Le tableau de bord annonçait autant de certifiés qu'il comptait de comptes.
+   C'est la mesure qu'un registre ne peut pas se permettre de gonfler. */
+
+const INSCRITS = [
+  { id: "u1", role: "CERTIFIED" },
+  { id: "u2", role: "CERTIFIED" },
+  { id: "u3", role: "CERTIFIED" },
+  { id: "admin", role: "ADMIN" },
+];
+
+test("un titulaire inscrit sans certification n'est pas compté certifié", () => {
+  const r = partageCertifies(INSCRITS, [{ user_id: "u1", status: "ACTIVE" }]);
+  assert.equal(r.inscrits, 3);
+  assert.equal(r.certifies, 1);
+  assert.equal(r.sansCertification, 2);
+});
+
+test("un certificat révoqué ne certifie plus personne", () => {
+  const r = partageCertifies(INSCRITS, [
+    { user_id: "u1", status: "ACTIVE" },
+    { user_id: "u2", status: "REVOKED" },
+  ]);
+  assert.equal(r.certifies, 1);
+  assert.equal(r.sansCertification, 2);
+});
+
+test("un certificat échu ne certifie plus non plus", () => {
+  const r = partageCertifies(INSCRITS, [{ user_id: "u1", status: "ACTIVE", expiry_date: jours(-1) }]);
+  assert.equal(r.certifies, 0);
+});
+
+test("deux certificats pour une même personne ne font qu'un certifié", () => {
+  const r = partageCertifies(INSCRITS, [
+    { user_id: "u1", status: "ACTIVE" },
+    { user_id: "u1", status: "ACTIVE" },
+  ]);
+  assert.equal(r.certifies, 1);
+});
+
+test("un certificat détenu par un administrateur ne grossit pas les titulaires", () => {
+  const r = partageCertifies(INSCRITS, [{ user_id: "admin", status: "ACTIVE" }]);
+  assert.equal(r.inscrits, 3);
+  assert.equal(r.certifies, 0);
 });
