@@ -242,7 +242,8 @@ function AdminDashboard(p) {
             )}
             {enAttente > 0 && (
               <>
-                {enAttente} certifié{enAttente > 1 ? "s n'ont" : " n'a"} pas encore activé son compte.{" "}
+                {enAttente} certifié{enAttente > 1 ? "s n'ont" : " n'a"} pas encore activé
+                {enAttente > 1 ? " leur" : " son"} compte.{" "}
               </>
             )}
             {notificationsRatees > 0 && (
