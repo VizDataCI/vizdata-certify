@@ -537,6 +537,26 @@ route("GET", /^\/api\/certificats\/([^/]+)$/, ({ params, acteur }) => {
   return ligne;
 });
 
+/* La sortie du document : enregistré en PDF, ou imprimé. Le geste n'était
+   compté que dans le navigateur, où le compteur mourait avec l'onglet, si bien
+   que les statistiques annonçaient zéro sortie quoi qu'il se passe. Même règle
+   d'accès que la lecture : qui peut voir le certificat peut l'emporter. */
+route("POST", /^\/api\/certificats\/([^/]+)\/sortie$/, async ({ req, params, acteur }) => {
+  const ligne = db.prepare("select * from certificates where id = ?").get(params[0]);
+  exigerLectureCertificat(acteur, ligne);
+
+  const geste = (await corpsJson(req)).geste === "IMPRESSION"
+    ? "CERTIFICATE_PRINTED"
+    : "CERTIFICATE_DOWNLOADED";
+
+  R.journaliser(db, acteur, geste, {
+    entite: "certificate",
+    entiteId: ligne.id,
+    valeur: ligne.reference,
+  });
+  return { journalise: true, geste };
+});
+
 /* --- administration : comptes --------------------------------------------- */
 
 route("POST", /^\/api\/titulaires$/, async ({ req, acteur }) => {

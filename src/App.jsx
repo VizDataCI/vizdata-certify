@@ -198,7 +198,17 @@ export default function App() {
      identifiants en double, que React signalait comme clés dupliquées. */
   const prochainId = (liste) => (liste.length ? Math.max(...liste.map((x) => Number(x.id) || 0)) : 0) + 1;
 
-  const log = (action, entity_id, metadata) =>
+  /* Le journal des sorties du document.
+     Il n'écrivait que dans l'état local, c'est-à-dire nulle part dès que le
+     registre est distant : le compteur mourait avec l'onglet, et l'écran des
+     statistiques annonçait zéro téléchargement depuis l'ouverture, quoi qu'il
+     se passe. Les deux chemins coexistent désormais : la démonstration garde
+     son registre en mémoire, le registre réel reçoit la ligne. */
+  const log = (action, entity_id, metadata) => {
+    if (isAuthConfigured) {
+      api.recordSortie(entity_id, action === "CERTIFICATE_PRINTED" ? "IMPRESSION" : "PDF");
+      return;
+    }
     setDb((d) => ({
       ...d,
       audit_logs: [
@@ -206,6 +216,7 @@ export default function App() {
         ...d.audit_logs,
       ],
     }));
+  };
 
   const recordVerification = (certId, source) =>
     setDb((d) => ({

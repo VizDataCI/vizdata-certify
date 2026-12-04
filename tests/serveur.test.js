@@ -774,3 +774,41 @@ test("un renvoi d'invitation peut lui aussi se passer de courrier", async () => 
   assert.match(donnees.lien, /\/nouveau-mot-de-passe\?jeton=.+/);
   assert.notEqual(donnees.lien, cree.donnees.lien);
 });
+
+/* --- la sortie du document ------------------------------------------------
+   Le geste n'était compté que dans le navigateur. Ces trois tests disent qu'il
+   atteint le registre, qu'il distingue le PDF de l'impression, et qu'il
+   n'ouvre aucune porte : seul qui peut lire le certificat peut l'emporter. */
+
+test("un téléchargement est inscrit au journal du registre", async () => {
+  const avant = await appel("/api/registre");
+  const cert = avant.donnees.certificates.find((c) => c.reference === "VIZ-2026-EXCEL-AVA-000001");
+
+  const r = await appel(`/api/certificats/${cert.id}/sortie`, { methode: "POST", corps: { geste: "PDF" } });
+  assert.equal(r.statut, 200);
+  assert.equal(r.donnees.geste, "CERTIFICATE_DOWNLOADED");
+
+  const apres = await appel("/api/registre");
+  const ligne = apres.donnees.audit_logs.find((l) => l.action === "CERTIFICATE_DOWNLOADED");
+  assert.ok(ligne, "le téléchargement n'a laissé aucune trace");
+  assert.equal(ligne.entity_id, cert.id);
+  assert.match(JSON.stringify(ligne.metadata ?? ""), /VIZ-2026-EXCEL-AVA-000001/);
+});
+
+test("l'impression et le téléchargement ne se confondent pas", async () => {
+  const reg = await appel("/api/registre");
+  const cert = reg.donnees.certificates.find((c) => c.reference === "VIZ-2026-EXCEL-AVA-000001");
+
+  const r = await appel(`/api/certificats/${cert.id}/sortie`, { methode: "POST", corps: { geste: "IMPRESSION" } });
+  assert.equal(r.donnees.geste, "CERTIFICATE_PRINTED");
+});
+
+test("on ne journalise pas la sortie du certificat d'un autre", async () => {
+  const reg = await appel("/api/registre");
+  /* 000002 appartient à quelqu'un d'autre que « titulaire ». */
+  const autre = reg.donnees.certificates.find((c) => c.reference === "VIZ-2026-EXCEL-AVA-000002");
+
+  const r = await appel(`/api/certificats/${autre.id}/sortie`, { methode: "POST", corps: { geste: "PDF" }, session: "titulaire" });
+  /* 404 et non 403 : répondre « interdit » confirmerait que le certificat existe. */
+  assert.equal(r.statut, 404);
+});

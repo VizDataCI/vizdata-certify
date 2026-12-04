@@ -63,6 +63,28 @@ async function recordShare(jeton, plateforme) {
   await poster("/partage", { jeton, plateforme });
 }
 
+/**
+ * Inscrit au journal la sortie d'un document : enregistré en PDF, ou imprimé.
+ *
+ * La seule exception à la règle posée en tête de ce module. Le serveur
+ * journalise tout ce qu'il écrit, mais il n'écrit rien ici : le document est
+ * fabriqué par le navigateur, à partir de ce qu'il a déjà. S'il ne le lui dit
+ * pas, personne ne le saura jamais.
+ *
+ * N'échoue jamais vers l'appelant. Le document part de toute façon, il est
+ * déjà dans la boîte d'impression du navigateur : faire échouer un
+ * téléchargement parce que son comptage n'est pas passé serait prendre la
+ * mesure pour le fait mesuré.
+ */
+async function recordSortie(certificatId, geste) {
+  if (!registreDistant) return;
+  try {
+    await poster(`/certificats/${encodeURIComponent(certificatId)}/sortie`, { geste });
+  } catch {
+    /* Le journal perdra cette ligne, le titulaire gardera son certificat. */
+  }
+}
+
 /* --- espace du titulaire -------------------------------------------------- */
 
 /** Profil de la session en cours. */
@@ -222,6 +244,7 @@ export {
   verifyByReference,
   publicProfile,
   recordShare,
+  recordSortie,
   fetchProfile,
   fetchMyCertificates,
   updateProfile,

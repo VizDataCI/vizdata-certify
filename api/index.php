@@ -630,6 +630,32 @@ route('GET', '#^/certificats/([^/]+)$#', function (array $p, array $acteur) {
     return Autorisations::exigerLectureCertificat($acteur, $ligne);
 });
 
+/* La sortie du document : enregistré en PDF, ou imprimé.
+ *
+ * Le geste n'était compté que dans le navigateur, et le compteur mourait avec
+ * l'onglet. L'écran des statistiques annonçait donc zéro sortie depuis
+ * l'ouverture du registre, quoi qu'il se passe : un chiffre qui ne peut pas
+ * bouger n'est pas une mesure, c'est un décor.
+ *
+ * La même règle d'accès que la lecture : qui a le droit de voir le certificat
+ * a le droit de l'emporter, et personne d'autre n'écrit dans ce journal.
+ */
+route('POST', '#^/certificats/([^/]+)/sortie$#', function (array $p, array $acteur) {
+    $ligne = Base::un('select * from certificates where id = ?', [$p[0]]);
+    $cert = Autorisations::exigerLectureCertificat($acteur, $ligne);
+
+    $geste = (corpsJson()['geste'] ?? '') === 'IMPRESSION'
+        ? 'CERTIFICATE_PRINTED'
+        : 'CERTIFICATE_DOWNLOADED';
+
+    Registre::journaliser($acteur, $geste, [
+        'entite' => 'certificate',
+        'entiteId' => $cert['id'],
+        'valeur' => $cert['reference'],
+    ]);
+    return ['journalise' => true, 'geste' => $geste];
+});
+
 /* --- administration : comptes --------------------------------------------------- */
 
 route('POST', '#^/titulaires$#', function (array $p, array $acteur) {
